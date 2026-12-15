@@ -1,6 +1,7 @@
 package hckms
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -232,4 +233,28 @@ func TestCredentials_ApplyToMasterKey(t *testing.T) {
 	assert.NoError(t, err)
 	cred.ApplyToMasterKey(key)
 	assert.Equal(t, cred.credential, key.credentials)
+}
+
+func TestCreateKMSClient_CustomEndpoint(t *testing.T) {
+	key, err := NewMasterKey("la-south-6001:4256fd61-836d-48be-bbc4-d237e307945a")
+	assert.NoError(t, err)
+
+	cred := auth.NewBasicCredentialsBuilder().
+		WithAk("test-ak").
+		WithSk("test-sk").
+		WithProjectId("test-project").
+		Build()
+	NewCredentials(cred).ApplyToMasterKey(key)
+
+	// Without SOPS_HCKMS_ENDPOINT, private/HCSO region is rejected.
+	t.Setenv(SopsHCKMSEndpointEnv, "")
+	_, err = key.createKMSClient(context.Background())
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid region")
+
+	// With SOPS_HCKMS_ENDPOINT, client creation succeeds for the private region.
+	t.Setenv(SopsHCKMSEndpointEnv, "https://kms.la-south-6001.example.internal")
+	client, err := key.createKMSClient(context.Background())
+	assert.NoError(t, err)
+	assert.NotNil(t, client)
 }

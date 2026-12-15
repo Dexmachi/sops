@@ -9,12 +9,14 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/huaweicloud/huaweicloud-sdk-go-v3/core"
 	"github.com/huaweicloud/huaweicloud-sdk-go-v3/core/auth"
 	"github.com/huaweicloud/huaweicloud-sdk-go-v3/core/auth/provider"
+	coreregion "github.com/huaweicloud/huaweicloud-sdk-go-v3/core/region"
 	huaweikms "github.com/huaweicloud/huaweicloud-sdk-go-v3/services/kms/v2"
 	"github.com/huaweicloud/huaweicloud-sdk-go-v3/services/kms/v2/model"
 	kmsregion "github.com/huaweicloud/huaweicloud-sdk-go-v3/services/kms/v2/region"
@@ -26,6 +28,9 @@ import (
 const (
 	// KeyTypeIdentifier is the string used to identify a HuaweiCloud KMS MasterKey.
 	KeyTypeIdentifier = "hckms"
+	// SopsHCKMSEndpointEnv overrides the HuaweiCloud KMS endpoint URL. Useful for
+	// private/sovereign Huawei Cloud Stack (HCSO) regions not in the public SDK registry.
+	SopsHCKMSEndpointEnv = "SOPS_HCKMS_ENDPOINT"
 	// hckmsTTL is the duration after which a MasterKey requires rotation.
 	hckmsTTL = time.Hour * 24 * 30 * 6
 )
@@ -275,10 +280,15 @@ func (key *MasterKey) createKMSClient(ctx context.Context) (*huaweikms.KmsClient
 		}
 	}
 
-	// Get KMS region with endpoint
-	reg, err := kmsregion.SafeValueOf(key.Region)
-	if err != nil {
-		return nil, fmt.Errorf("invalid region %q: %w", key.Region, err)
+	// Get KMS region with endpoint (allowing custom endpoint override for private/HCSO regions)
+	var reg *coreregion.Region
+	if endpoint := strings.TrimSpace(os.Getenv(SopsHCKMSEndpointEnv)); endpoint != "" {
+		reg = coreregion.NewRegion(key.Region, endpoint)
+	} else {
+		reg, err = kmsregion.SafeValueOf(key.Region)
+		if err != nil {
+			return nil, fmt.Errorf("invalid region %q: %w", key.Region, err)
+		}
 	}
 
 	// Create HTTP client builder
