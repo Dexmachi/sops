@@ -12,11 +12,11 @@ import (
 	kms "cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"github.com/sirupsen/logrus"
-	"github.com/getsops/sops/v3/fsio"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 
+	"github.com/getsops/sops/v3/cache"
 	"github.com/getsops/sops/v3/logging"
 )
 
@@ -107,6 +107,9 @@ func MasterKeysFromResourceIDString(resourceID string) []*MasterKey {
 		return keys
 	}
 	for _, s := range strings.Split(resourceID, ",") {
+		if strings.TrimSpace(s) == "" {
+			continue
+		}
 		keys = append(keys, NewMasterKeyFromResourceID(s))
 	}
 	return keys
@@ -365,7 +368,7 @@ func (key *MasterKey) newKMSClient(ctx context.Context) (*kms.KeyManagementClien
 func getGoogleCredentials() ([]byte, error) {
 	if defaultCredentials, ok := os.LookupEnv(SopsGoogleCredentialsEnv); ok && len(defaultCredentials) > 0 {
 		if _, err := os.Stat(defaultCredentials); err == nil {
-			return fsio.Read(defaultCredentials)
+			return cache.ReadFile(defaultCredentials)
 		}
 		return []byte(defaultCredentials), nil
 	}
@@ -374,19 +377,8 @@ func getGoogleCredentials() ([]byte, error) {
 
 // getGoogleOAuthTokenFromEnv returns the SopsGoogleCredentialsOauthTokenEnv variable,
 // as the OAauth 2.0 token.
-// It returns an error and a nil byte slice if the envrionment variable is not set.
-func getGoogleOAuthTokenFromEnv() (oauth2.TokenSource, error) {
-	if tokenFile, ok := os.LookupEnv(SopsGoogleCredentialsOAuthTokenFileEnv); ok && len(tokenFile) > 0 {
-		token, err := fsio.Read(tokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read token file %q: %w", tokenFile, err)
-		}
-		tokenSource := oauth2.StaticTokenSource(
-			&oauth2.Token{AccessToken: strings.TrimSpace(string(token))},
-		)
-		return tokenSource, nil
-	}
-
+// It returns an error and a nil byte slice if the environment variable is not set.
+func getGoogleOAuthTokenFromEnv() oauth2.TokenSource {
 	if token, ok := os.LookupEnv(SopsGoogleCredentialsOAuthTokenEnv); ok && len(token) > 0 {
 		tokenSource := oauth2.StaticTokenSource(
 			&oauth2.Token{AccessToken: token},
